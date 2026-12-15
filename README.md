@@ -8,56 +8,54 @@
 
 ---
 
-## 🚀 Architectural Overview
-This project was engineered with a focus on **low-latency communication** and **persistent state management**.
+## 🚀 Architecture
 
-* **Frontend:** Built with **Next.js 16 (Turbopack)** and **Tailwind CSS**. State management is handled via **Zustand**, ensuring a reactive UI that scales with complex game data without unnecessary re-renders.
-* **Backend:** A **Node.js/Express** microservice utilizing **Socket.io** for full-duplex communication.
-* **Game Logic:** Implemented a custom **Game Manager** class on the server to handle:
-    * Dynamic Role Distribution (Mafia, Detective, Doctor, Civilian).
-    * Turn-based Night Phase sequencing.
-    * Real-time Vote Tallying with tie-breaker logic.
-    * Automated Win-Condition verification.
+```
+ Phones / PCs (PWA, static files on a CDN)          Node.js game server (server/)
+ ┌──────────────────────────────────────┐  WSS   ┌──────────────────────────────────────┐
+ │ Next.js static export (client/out)   │◀──────▶│ transport/socketHandlers.js          │
+ │  • gameStore (Zustand) + auto-resume │        │  validation · rate limit · identity  │
+ │  • SceneRenderer (canvas backdrop)   │        │ game/RoomStore.js                    │
+ │  • AudioEngine (Web Audio synth)     │        │  codes · limits · abandoned cleanup  │
+ │  • Service worker app-shell cache    │        │ game/Room.js — one state machine per │
+ └──────────────────────────────────────┘        │  room, owns its own phase timer      │
+                                                 └──────────────────────────────────────┘
+```
 
----
+* **Server-authoritative.** Clients only send intents (`game:vote {targetId}`); the server checks
+  phase, role, alive-state and target, and sends **each player their own filtered view**. Hidden
+  roles and night targets never leave the server.
+* **Reconnect-safe.** Every player gets a `playerId` + secret token. A phone that locks, switches
+  network or reloads resumes its seat automatically; the host role moves to someone else if the host leaves.
+* **Never stalls.** Every phase has a timer (AFK players are skipped). Dead roles get a
+  short "ghost turn" so nobody can tell they're dead.
+* **Scale.** One Node process comfortably serves hundreds of concurrent players (load test: 150
+  players / 25 rooms). `RoomStore` is the seam for multi-instance scaling (Redis + room affinity) later.
+* **Instant load.** Static HTML prerendered with self-hosted fonts; socket library lazy-loaded;
+  zero-byte procedural visuals and audio; adaptive quality (fewer particles, 30fps, DPR 1 on weak
+  devices, automatic downgrade if FPS drops, static frame for reduced-motion users).
 
-## 🛠️ Key Technical Features
+## 📦 Run locally
 
-### 1. Sequential Turn-Based Synchronization
-Implemented a **State-Machine Night Cycle** where roles act in a specific sequence (Mafia → Detective → Doctor). The UI dynamically updates to provide "Ghost Turns" for dead roles, preventing information leakage to other players.
+```bash
+# server
+cd server && npm install && npm start          # :3001,  GET /health for stats
+npm test                                       # unit + 150-player load test
+npm run test:e2e                               # two full games incl. reconnect + rematch
 
-### 2. Event-Driven Messaging
-Leveraged **WebSockets (WSS)** with customized CORS policies and heartbeats to ensure stable connections on distributed cloud environments (Render/Vercel). 
+# client
+cd client && npm install
+echo NEXT_PUBLIC_SOCKET_URL=http://localhost:3001 > .env.local
+npm run dev                                    # or: npm run build → static site in out/
+```
 
-### 3. UX/UI Polish
-* **Dramatic Overlay System:** A custom-built announcement engine that uses high-priority Z-indexing and backdrop blurs to deliver game-changing news.
-* **Responsive Grid:** A mobile-first player layout that adapts to any screen size.
-* **Visual Feedback:** Real-time "VOTED" markers and vote counters synced across all clients.
-
----
-
-## 📦 Installation & Local Development
-
-### Prerequisites
-* Node.js (v18+)
-* npm / yarn
-
-### Step-by-Step Setup
-
-1. **Clone the Repository**
-   ```bash
-   git clone [https://github.com/zubairnajam/Mafia-Game.git](https://github.com/zubairnajam/Mafia-Game.git)
-   cd Mafia-Game
-2. **Initialize the Server**
-   ```bash
-   cd server
-   npm install
-   node index.js
-3. **Initialize the Client**
-   ```bash
-   cd ../client
-   npm install
-   npm run dev
+### Server environment variables
+| Var | Default | Purpose |
+|---|---|---|
+| `PORT` | 3001 | listen port |
+| `CORS_ORIGINS` | `*` | comma-separated allowed origins (set to your site URL in production) |
+| `MAX_ROOMS` / `MAX_PLAYERS` / `MIN_PLAYERS` | 5000 / 20 / 4 | limits |
+| `T_MAFIA` / `T_DETECTIVE` / `T_DOCTOR` / `T_DAY` | 45s / 30s / 30s / 120s | phase timers (ms) |
 
 🤝 Connect
 Built with 💻 and ☕ by Zubair Najam.
