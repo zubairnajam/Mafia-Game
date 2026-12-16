@@ -187,3 +187,27 @@ test('multiple mafia vote as a team; target locks only when all have voted', () 
   assert.notEqual(r.status, 'MAFIA_TURN');
   r.dispose();
 });
+
+test('mafia count: 1 up to 5 players, 2 from 6, 3 from 12', () => {
+  assert.equal(Room.mafiaCountFor(4), 1);
+  assert.equal(Room.mafiaCountFor(5), 1);
+  assert.equal(Room.mafiaCountFor(6), 2);
+  assert.equal(Room.mafiaCountFor(11), 2);
+  assert.equal(Room.mafiaCountFor(12), 3);
+});
+
+test('night announcements carry the effect and target for card animations', async () => {
+  const { room, ids, events } = makeRoom();
+  room.start(ids[0]);
+  const mafia = byRole(room, isMafia)[0];
+  const det = byRole(room, (r) => r === 'DETECTIVE')[0];
+  const doc = byRole(room, (r) => r === 'DOCTOR')[0];
+  const civ = byRole(room, (r) => r === 'CIVILIAN')[0];
+  room.nightAction(mafia.id, civ.id);
+  room.nightAction(det.id, civ.id);
+  room.nightAction(doc.id, civ.id);
+  const a = events.announce.find((x) => x.effect);
+  assert.equal(a.effect, 'save');
+  assert.equal(a.target, undefined); // the saved player stays secret
+  room.dispose();
+});

@@ -107,7 +107,7 @@ class Room {
       p.disconnectedAt = Date.now();
       if (p.isAlive) {
         p.isAlive = false;
-        this.hooks.onAnnounce(this, { text: `${p.name} fled the town.`, tone: 'death', durationMs: 2500 });
+        this.hooks.onAnnounce(this, { text: `${p.name} left the game.`, tone: 'death', durationMs: 2500 });
         if (this._checkWin()) return;
         this._maybeFinishDayVote();
       }
@@ -199,9 +199,10 @@ class Room {
     return {};
   }
 
+  /** 1 Mafia up to 5 players, 2 Mafia from 6 players, 3 Mafia from 12 players. */
   static mafiaCountFor(n) {
     if (n >= 12) return 3;
-    if (n >= 7) return 2;
+    if (n > 5) return 2;
     return 1;
   }
 
@@ -324,22 +325,20 @@ class Room {
 
   _resolveNight() {
     const { mafiaTarget, doctorTarget } = this.nightActions;
-    let text;
-    let tone;
-    if (mafiaTarget && mafiaTarget !== doctorTarget) {
-      const victim = this.players.get(mafiaTarget);
-      victim.isAlive = false;
-      text = `${victim.name} was killed last night.`;
-      tone = 'death';
-    } else if (mafiaTarget) {
-      text = 'A quiet night... The Doctor saved someone!';
-      tone = 'save';
+    const target = mafiaTarget ? this.players.get(mafiaTarget) : null;
+    let step;
+    if (target && mafiaTarget !== doctorTarget) {
+      target.isAlive = false;
+      // `effect` + `target` let clients play the matching animation on that player's card.
+      step = { text: `${target.name} was eliminated last night.`, tone: 'death', effect: 'kill', target: { id: target.id, name: target.name } };
+    } else if (target) {
+      // No target sent: who the Mafia picked stays secret.
+      step = { text: 'The Doctor saved the target. No one was eliminated.', tone: 'save', effect: 'save' };
     } else {
-      text = 'A quiet night. Nobody was harmed.';
-      tone = 'save';
+      step = { text: 'A quiet night. No one was eliminated.', tone: 'save' };
     }
     this.nightActions = {};
-    this._sequence([{ text, tone }], 'day');
+    this._sequence([step], 'day');
   }
 
   // ── Day ───────────────────────────────────────────────────────────────────
@@ -391,11 +390,11 @@ class Room {
     if (top.length === 1) {
       const out = this.players.get(top[0]);
       out.isAlive = false;
-      step = { text: `The town has spoken. ${out.name} has been voted out.`, tone: 'verdict' };
+      step = { text: `${out.name} has been voted out.`, tone: 'verdict', effect: 'verdict', target: { id: out.id, name: out.name } };
     } else if (top.length === 0) {
-      step = { text: 'Nobody cast a vote. The town hesitates...', tone: 'split' };
+      step = { text: 'No votes were cast. No one is voted out.', tone: 'split' };
     } else {
-      step = { text: 'The town was split! Nobody was voted out today.', tone: 'split' };
+      step = { text: "It's a tie. No one is voted out.", tone: 'split' };
     }
     this._sequence([step], 'night');
   }
@@ -415,11 +414,11 @@ class Room {
         return;
       }
       if (this._checkWin()) return;
-      this.hooks.onAnnounce(this, { text: 'The Mafia still remains...', tone: 'tension', durationMs: tension });
+      this.hooks.onAnnounce(this, { text: 'The Mafia is still among you.', tone: 'tension', durationMs: tension });
       this._schedule(tension, () => {
         const intro = nextPhase === 'day'
-          ? { text: 'Day breaks. Discuss and vote!', tone: 'day' }
-          : { text: 'Night falls again...', tone: 'night' };
+          ? { text: `Day ${this.round}. Discuss and vote.`, tone: 'day' }
+          : { text: `Night ${this.round + 1}. Everyone, close your eyes.`, tone: 'night' };
         this.hooks.onAnnounce(this, { ...intro, durationMs: phaseIntro });
         this._schedule(phaseIntro, () => (nextPhase === 'day' ? this._startDay() : this._startNight()));
       });

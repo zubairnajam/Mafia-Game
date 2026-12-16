@@ -1,19 +1,16 @@
 'use client';
-import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import { audio } from '../lib/audio';
 import { Exit, SoundOff, SoundOn } from './Icons';
+import SettingsButton, { useAudioSettings } from './Settings';
 
 export function MuteButton() {
-  const [muted, setMuted] = useState(false);
-  // Saved preference is read after mount so the static HTML hydrates cleanly.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setMuted(audio.muted), []);
+  const { muted } = useAudioSettings();
   return (
     <button
       className="icon-btn"
       aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-      onClick={() => { audio.unlock(); audio.setMuted(!muted); setMuted(!muted); }}
+      onClick={() => { audio.unlock(); audio.setMuted(!muted); }}
     >
       {muted ? <SoundOff /> : <SoundOn />}
     </button>
@@ -39,6 +36,7 @@ export default function TopBar({ title }: { title?: React.ReactNode }) {
       <div className="spacer">{title}</div>
       {conn === 'offline' && <span className="conn-pill"><span className="pulse" style={{ background: 'var(--red)' }} /> Reconnecting…</span>}
       <MuteButton />
+      <SettingsButton />
     </div>
   );
 }

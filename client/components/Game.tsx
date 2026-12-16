@@ -37,18 +37,18 @@ function Timer({ view }: { view: RoomView }) {
 function phaseText(view: RoomView): { title: string; sub: string } {
   const { status, me, isActing, round } = view;
   const mafia = isMafiaRole(me.role);
-  if (!me.isAlive) return { title: NIGHT.has(status) ? `Night ${round}` : 'Day', sub: 'You have been eliminated. Watch in silence.' };
+  if (!me.isAlive) return { title: NIGHT.has(status) ? `Night ${round}` : 'Day', sub: 'You’ve been eliminated. You can keep watching.' };
   switch (status) {
     case 'MAFIA_TURN':
-      return { title: `Night ${round}`, sub: mafia ? (view.myNightTarget ? 'Vote cast. Waiting for the family (you can still change it)…' : 'Vote for tonight’s target with your family.') : 'The town sleeps. Something stirs in the dark…' };
+      return { title: `Night ${round}`, sub: mafia ? (view.myNightTarget ? 'Vote locked in. Waiting for your partners — you can still switch.' : 'Pick a target with your team.') : 'The Mafia is choosing a target…' };
     case 'DETECTIVE_TURN':
-      return { title: `Night ${round}`, sub: isActing ? (view.myNightTarget ? 'Investigation complete.' : 'Choose someone to investigate.') : 'A shadow moves through the alleys…' };
+      return { title: `Night ${round}`, sub: isActing ? (view.myNightTarget ? 'Investigation done. Check your notes.' : 'Choose someone to investigate.') : 'The Detective is investigating…' };
     case 'DOCTOR_TURN':
-      return { title: `Night ${round}`, sub: isActing ? (view.myNightTarget ? 'Your patient is safe tonight.' : 'Choose someone to protect.') : 'A lantern flickers in the dark…' };
+      return { title: `Night ${round}`, sub: isActing ? (view.myNightTarget ? 'You’re protecting them tonight.' : 'Choose someone to protect.') : 'The Doctor is choosing someone to save…' };
     case 'DAY':
-      return { title: `Day ${round}`, sub: view.votes[me.id] ? 'Vote cast. Waiting for the town…' : 'Discuss, then vote someone out.' };
+      return { title: `Day ${round}`, sub: view.votes[me.id] ? 'Vote locked in. Waiting for the others…' : 'Talk it over and vote out a suspect.' };
     default:
-      return { title: 'The town holds its breath', sub: 'Fate is being decided…' };
+      return { title: 'Results', sub: 'Counting up what happened…' };
   }
 }
 
@@ -186,7 +186,28 @@ export default function Game({ view }: { view: RoomView }) {
     return false;
   };
 
+  // Detective: play a short investigation animation on the chosen card before showing the result.
+  const [scanId, setScanId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!scanId) return;
+    const t = setTimeout(() => setScanId(null), 2200);
+    return () => clearTimeout(t);
+  }, [scanId]);
+
+  const effectFor = (p: PlayerView): 'aim' | 'scan' | 'guard' | null => {
+    if (p.id === scanId) return 'scan';
+    if (status === 'MAFIA_TURN' && mafia && Object.values(view.votes).includes(p.id)) return 'aim';
+    if (status === 'DOCTOR_TURN' && view.isActing && (myChoice === p.id || pending === p.id)) return 'guard';
+    return null;
+  };
+  const verdictFor = (p: PlayerView): 'mafia' | 'clear' | null => {
+    const r = [...view.investigations].reverse().find((x) => x.targetId === p.id);
+    return r ? (r.isMafia ? 'mafia' : 'clear') : null;
+  };
+
   const pick = async (p: PlayerView) => {
+    if (status === 'DETECTIVE_TURN') { setScanId(p.id); audio.sfx('scan'); }
+    else if (status === 'DOCTOR_TURN') audio.sfx('shield');
     audio.sfx(status === 'DAY' ? 'vote' : 'click');
     if (navigator.vibrate) navigator.vibrate(20);
     setPendingPick({ id: p.id, phase: phaseKey });
@@ -245,6 +266,8 @@ export default function Game({ view }: { view: RoomView }) {
                 selectable={canPick(p)}
                 selected={myChoice === p.id || pending === p.id}
                 votes={voteCounts[p.id] || 0}
+                effect={effectFor(p)}
+                verdict={verdictFor(p)}
                 onClick={() => pick(p)}
               />
             ))}

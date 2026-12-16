@@ -12,7 +12,7 @@ export default function Lobby({ view }: { view: RoomView }) {
   const isHost = view.hostId === view.me.id;
   const connected = view.players.filter((p) => p.connected).length;
   const enough = connected >= view.minPlayers;
-  const mafiaCount = connected >= 12 ? 3 : connected >= 7 ? 2 : 1;
+  const mafiaCount = connected >= 12 ? 3 : connected > 5 ? 2 : 1; // mirrors server Room.mafiaCountFor
 
   const share = async () => {
     audio.sfx('click');

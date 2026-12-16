@@ -4,19 +4,65 @@ import { useGame } from '../store/gameStore';
 import { audio } from '../lib/audio';
 import { isMafiaRole, type RoomView } from '../lib/types';
 import { roleMeta } from '../lib/roles';
-import PlayingCard from './PlayingCard';
+import PlayingCard, { Crosshair } from './PlayingCard';
+
+/** The cinematic moment on the affected player's card: gunshot, shield save or verdict stamp. */
+function ActionStage({ effect, name }: { effect: 'kill' | 'save' | 'verdict'; name: string }) {
+  return (
+    <div className={`stage stage-${effect}`} aria-hidden>
+      <div className="stage-card">
+        <PlayingCard name={name} role={null} large />
+        {effect !== 'verdict' && <span className="stage-aim"><Crosshair /></span>}
+        {effect === 'kill' && (
+          <>
+            <span className="stage-gun">
+              <svg viewBox="0 0 120 60">
+                <path d="M6 14h78l6-6h10v10h14v10H62l-4 6H40l-6 22H14l6-26H6Z" fill="#1b1713" stroke="#c9b48c" strokeWidth="2" />
+                <rect x="24" y="16" width="50" height="4" fill="#3a332b" />
+                <circle cx="48" cy="30" r="3" fill="#c9b48c" />
+              </svg>
+            </span>
+            <span className="stage-flash" />
+            <span className="stage-hole h1" /><span className="stage-hole h2" />
+            <span className="stage-splat" />
+          </>
+        )}
+        {effect === 'save' && (
+          <>
+            <span className="stage-shield" />
+            <span className="stage-plus p1">+</span><span className="stage-plus p2">+</span><span className="stage-plus p3">+</span>
+          </>
+        )}
+        {effect === 'verdict' && <span className="stage-stamp">Voted out</span>}
+      </div>
+    </div>
+  );
+}
 
 export function AnnouncementOverlay() {
   const a = useGame((s) => s.announcement);
   useEffect(() => {
     if (!a) return;
-    audio.sfx(a.tone);
-    if (a.tone === 'death' && navigator.vibrate) navigator.vibrate([60, 40, 120]);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    if (a.effect === 'kill') {
+      timers.push(setTimeout(() => {
+        audio.sfx('gunshot');
+        if (navigator.vibrate) navigator.vibrate([80, 40, 160]);
+      }, 1150));
+      timers.push(setTimeout(() => audio.sfx('death'), 1500));
+    } else if (a.effect === 'save') {
+      audio.sfx('tension');
+      timers.push(setTimeout(() => audio.sfx('shield'), 1000));
+    } else {
+      audio.sfx(a.tone);
+    }
+    return () => timers.forEach(clearTimeout);
   }, [a]);
   if (!a) return null;
   return (
     <div className={`cinematic ${a.tone}`} key={a.id} role="alert" aria-live="assertive">
-      <div className="cinematic-text">{a.text}</div>
+      {a.effect && (a.target || a.effect === 'save') && <ActionStage effect={a.effect} name={a.target?.name ?? '???'} />}
+      <div className="cinematic-text" style={a.effect ? { animationDelay: a.effect === 'verdict' ? '0.4s' : '1.3s' } : undefined}>{a.text}</div>
       <div className="cinematic-rule" style={{ animationDuration: `${a.durationMs}ms` }} />
     </div>
   );

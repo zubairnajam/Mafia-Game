@@ -59,6 +59,9 @@ export interface Announcement {
   text: string;
   tone: Tone;
   durationMs: number;
+  /** Optional card animation for the affected player. */
+  effect?: 'kill' | 'save' | 'verdict';
+  target?: { id: string; name: string };
 }
 
 export interface Session {

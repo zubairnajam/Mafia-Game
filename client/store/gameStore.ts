@@ -117,10 +117,11 @@ export const useGame = create<GameState>((set, get) => {
           playNextAnnouncement();
         });
         socket.on('investigationResult', (r: Investigation) => {
-          get().toast(
+          // Shown after the on-card investigation animation finishes.
+          setTimeout(() => get().toast(
             r.isMafia ? `${r.targetName} is MAFIA!` : `${r.targetName} is innocent.`,
             r.isMafia ? 'bad' : 'good',
-          );
+          ), 2200);
         });
         socket.on('session:replaced', () => {
           get().toast('This game was opened on another tab or device.', 'bad');
