@@ -88,10 +88,14 @@ function About() {
       </button>
       {open && (
         <div className="about-body">
-          <p className="about-story">
-            Your town has a problem. A few of the people you trust work for the Mafia, and every night
-            someone else goes missing. By day you get one vote to work out who’s behind it.
-          </p>
+          <section>
+            <h4>What is Mafia?</h4>
+            <p>
+              Mafia is a game of hidden roles. A few players are secretly in the Mafia and try to
+              eliminate everyone else. The rest of the town has to figure out who they are and vote
+              them out before it’s too late.
+            </p>
+          </section>
           {RULES.map((r) => (
             <section key={r.title}>
               <h4>{r.title}</h4>
