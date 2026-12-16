@@ -211,3 +211,54 @@ test('night announcements carry the effect and target for card animations', asyn
   assert.equal(a.target, undefined); // the saved player stays secret
   room.dispose();
 });
+
+test('a player who is offline when the game starts keeps their seat', () => {
+  const { room, ids } = makeRoom();
+  room.setConnected(ids[4], false);
+  assert.deepEqual(room.start(ids[0]), {});
+  assert.equal(room.players.size, 5);
+  assert.ok(room.players.get(ids[4]).role);
+  room.dispose();
+});
+
+test('mafia chat reaches the mafia only', () => {
+  const { room, ids } = makeRoom();
+  room.start(ids[0]);
+  const mafia = byRole(room, isMafia)[0];
+  const civ = byRole(room, (r) => r === 'CIVILIAN')[0];
+  assert.deepEqual(room.mafiaChat(mafia.id, ' hello  there '), {});
+  assert.ok(room.mafiaChat(civ.id, 'hi').error);
+  assert.equal(room.viewFor(mafia.id).mafiaChat[0].message, 'hello there');
+  assert.deepEqual(room.viewFor(civ.id).mafiaChat, []);
+  room.dispose();
+});
+
+test('town chat: open in lobby and day, closed at night, read-only once eliminated', async () => {
+  const { room, ids } = makeRoom();
+  assert.deepEqual(room.townChat(ids[0], 'hi all'), {});
+  room.start(ids[0]);
+  assert.ok(room.townChat(ids[1], 'psst').error);
+  const mafia = byRole(room, isMafia)[0];
+  const det = byRole(room, (r) => r === 'DETECTIVE')[0];
+  const doc = byRole(room, (r) => r === 'DOCTOR')[0];
+  const civ = byRole(room, (r) => r === 'CIVILIAN')[0];
+  room.nightAction(mafia.id, civ.id);
+  room.nightAction(det.id, mafia.id);
+  room.nightAction(doc.id, doc.id);
+  await wait(80);
+  assert.equal(room.status, 'DAY');
+  assert.deepEqual(room.townChat(det.id, 'I checked someone'), {});
+  assert.ok(room.townChat(civ.id, 'it was them').error);
+  assert.deepEqual(room.townMessages.map((m) => m.kind), ['message', 'system', 'message']);
+  room.dispose();
+});
+
+test('host can remove an offline player from the lobby, but not an online one', () => {
+  const { room, ids } = makeRoom();
+  assert.ok(room.removeOffline(ids[0], ids[1]).error);
+  room.setConnected(ids[1], false);
+  assert.ok(room.removeOffline(ids[2], ids[1]).error);
+  assert.deepEqual(room.removeOffline(ids[0], ids[1]), {});
+  assert.equal(room.players.size, 4);
+  room.dispose();
+});

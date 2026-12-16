@@ -14,7 +14,7 @@ module.exports = Object.freeze({
     maxPlayersPerRoom: int(process.env.MAX_PLAYERS, 20),
     nameMaxLength: 20,
     chatMaxLength: 200,
-    chatHistory: 50,
+    chatHistory: 100,
   },
 
   // Phase timings (ms). Timers guarantee a game can never stall on an AFK player.
@@ -31,8 +31,9 @@ module.exports = Object.freeze({
 
   cleanup: {
     sweepIntervalMs: 60_000,
-    emptyRoomTtlMs: 2 * 60_000, // room with nobody connected
-    lobbyDisconnectGraceMs: 30_000, // drop disconnected players from a lobby after this
+    emptyRoomTtlMs: 10 * 60_000, // room with nobody connected
+    // Phones suspend the page when you switch apps (e.g. to share the room code), so be generous.
+    lobbyDisconnectGraceMs: 5 * 60_000,
     maxRoomAgeMs: 12 * 60 * 60_000,
   },
 

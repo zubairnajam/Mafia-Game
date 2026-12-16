@@ -64,6 +64,15 @@ test(`${ROOMS * PER_ROOM} concurrent players across ${ROOMS} rooms`, async (t) =
   const s2 = await connect();
   const resumed = await emit(s2, 'room:resume', c.session);
   assert.ok(resumed.ok);
+  // A second tab must not push out a connected player
+  const s3 = await connect();
+  assert.equal((await emit(s3, 'room:resume', { ...c.session, onlyIfFree: true })).error, 'in-use');
+  // Town chat reaches others in the room, over the wire
+  assert.ok((await emit(s3, 'room:join', { code: c.session.code, name: 'Friend' })).ok);
+  const heard = new Promise((res) => s3.once('chat:message', res));
+  assert.ok((await emit(s2, 'town:chat', { message: 'hello' })).ok);
+  assert.equal((await heard).message, 'hello');
+  sockets.push(s3);
   const bad = await emit(s2, 'room:resume', { ...c.session, token: 'x'.repeat(48) });
   assert.equal(bad.error, 'expired');
   sockets.push(s2);

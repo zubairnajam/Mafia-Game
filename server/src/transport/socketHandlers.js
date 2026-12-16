@@ -49,6 +49,9 @@ function attachSocketHandlers(io, config) {
     onAnnounce(room, announcement) {
       io.to(`room:${room.code}`).emit('announce', { ...announcement, id: Date.now() + Math.random() });
     },
+    onChat(room, entry) {
+      io.to(`room:${room.code}`).emit('chat:message', entry);
+    },
     onPrivate(room, playerId, event, data) {
       const sid = playerSockets.get(playerId);
       if (sid) io.to(sid).emit(event, data);
@@ -67,8 +70,12 @@ function attachSocketHandlers(io, config) {
       socket.data.playerId = player.id;
       socket.join(`room:${room.code}`);
       const prev = playerSockets.get(player.id);
-      if (prev && prev !== socket.id) io.to(prev).emit('session:replaced');
+      if (prev && prev !== socket.id) {
+        io.to(prev).emit('session:replaced');
+        io.in(prev).socketsLeave(`room:${room.code}`);
+      }
       playerSockets.set(player.id, socket.id);
+      socket.emit('chat:history', room.townMessages);
     };
 
     const unbind = () => {
@@ -83,7 +90,15 @@ function attachSocketHandlers(io, config) {
     const current = () => {
       const room = store.get(socket.data.code);
       const player = room?.players.get(socket.data.playerId);
-      return room && player ? { room, player } : null;
+      // Only the latest socket owns a seat; a replaced tab can no longer act for the player.
+      return room && player && playerSockets.get(player.id) === socket.id ? { room, player } : null;
+    };
+
+    /** One socket = one seat: entering a new room gives up the old seat. */
+    const leaveCurrent = () => {
+      const ctx = current();
+      unbind();
+      if (ctx) ctx.room.removePlayer(ctx.player.id);
     };
 
     const session = (room, player) => ({ code: room.code, playerId: player.id, token: player.token });
@@ -116,6 +131,7 @@ function attachSocketHandlers(io, config) {
       const { room, error } = store.create();
       if (error) return { error };
       const { player } = room.addPlayer(n.name);
+      leaveCurrent();
       bind(room, player);
       hooks.onState(room, [player.id]);
       return { ok: true, session: session(room, player) };
@@ -128,29 +144,33 @@ function attachSocketHandlers(io, config) {
       if (!room) return { error: 'Room not found. Check the code.' };
       const res = room.addPlayer(n.name);
       if (res.error) return { error: res.error };
+      leaveCurrent();
       bind(room, res.player);
       hooks.onState(room, [res.player.id]);
       return { ok: true, session: session(room, res.player) };
     });
 
-    on('room:resume', ({ code, playerId, token }) => {
+    // onlyIfFree: used when a NEW tab finds a seat saved by another tab. It may reclaim an
+    // empty seat, but must never push out a player who is still connected.
+    on('room:resume', ({ code, playerId, token, onlyIfFree }) => {
       const room = store.get(code);
       if (!room || !isId(playerId)) return { error: 'expired' };
       const player = room.authenticate(playerId, token);
       if (!player) return { error: 'expired' };
+      if (onlyIfFree && player.connected) return { error: 'in-use' };
       bind(room, player);
       room.setConnected(player.id, true); // emits state to everyone, incl. this socket
       return { ok: true, session: session(room, player) };
     });
 
     on('room:leave', () => {
-      const ctx = current();
-      unbind();
-      if (ctx) ctx.room.removePlayer(ctx.player.id);
+      leaveCurrent();
       return { ok: true };
     });
 
     on('room:settings', inRoom(({ room, player }, p) => room.updateSettings(player.id, p)));
+    on('room:remove', inRoom(({ room, player }, { playerId }) => (isId(playerId) ? room.removeOffline(player.id, playerId) : { error: 'Invalid player.' })));
+    on('town:chat', inRoom(({ room, player }, { message }) => room.townChat(player.id, message)));
     on('game:start', inRoom(({ room, player }) => room.start(player.id)));
     on('game:return', inRoom(({ room, player }) => room.returnToLobby(player.id)));
     on('game:night', inRoom(({ room, player }, { targetId }) => (isId(targetId) ? room.nightAction(player.id, targetId) : { error: 'Invalid target.' })));
@@ -159,9 +179,8 @@ function attachSocketHandlers(io, config) {
 
     socket.on('disconnect', () => {
       const ctx = current();
-      const stillOwner = ctx && playerSockets.get(ctx.player.id) === socket.id;
       unbind();
-      if (stillOwner) ctx.room.setConnected(ctx.player.id, false);
+      if (ctx) ctx.room.setConnected(ctx.player.id, false);
     });
   });
 

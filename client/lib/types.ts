@@ -24,6 +24,16 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+/** Entry in the town chat. System entries report round results. */
+export interface TownEntry {
+  id: string;
+  kind: 'message' | 'system';
+  senderId?: string;
+  senderName?: string;
+  message: string;
+  timestamp: number;
+}
+
 export interface Investigation {
   round: number;
   targetId: string;
@@ -48,6 +58,7 @@ export interface RoomView {
   myNightTarget: string | null;
   players: PlayerView[];
   votes: Record<string, string>;
+  canTownChat: boolean;
   mafiaChat: ChatMessage[];
   investigations: Investigation[];
 }

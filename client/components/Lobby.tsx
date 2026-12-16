@@ -9,10 +9,12 @@ export default function Lobby({ view }: { view: RoomView }) {
   const startGame = useGame((s) => s.startGame);
   const updateSettings = useGame((s) => s.updateSettings);
   const toast = useGame((s) => s.toast);
+  const removeOffline = useGame((s) => s.removeOffline);
   const isHost = view.hostId === view.me.id;
   const connected = view.players.filter((p) => p.connected).length;
   const enough = connected >= view.minPlayers;
-  const mafiaCount = connected >= 12 ? 3 : connected > 5 ? 2 : 1; // mirrors server Room.mafiaCountFor
+  const total = view.players.length;
+  const mafiaCount = total >= 12 ? 3 : total > 5 ? 2 : 1; // mirrors server Room.mafiaCountFor
 
   const share = async () => {
     audio.sfx('click');
@@ -56,6 +58,10 @@ export default function Lobby({ view }: { view: RoomView }) {
                   {p.id === view.me.id && <span style={{ color: 'var(--muted)', fontSize: 13 }}> · you</span>}
                 </span>
                 {p.id === view.hostId && <span className="badge">Host</span>}
+                {!p.connected && <span className="offline-note">Offline</span>}
+                {!p.connected && isHost && (
+                  <button className="link-btn" onClick={() => removeOffline(p.id)} aria-label={`Remove ${p.name}`}>Remove</button>
+                )}
                 <span className={`dot ${p.connected ? '' : 'off'}`} title={p.connected ? 'Online' : 'Offline'} />
               </li>
             ))}

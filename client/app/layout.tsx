@@ -35,6 +35,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
+  interactiveWidget: 'resizes-content', // keep the chat box above the on-screen keyboard
   themeColor: '#07060a',
 };
 

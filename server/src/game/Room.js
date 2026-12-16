@@ -14,6 +14,7 @@ const { ROLES, STATUS, NIGHT_STATUSES, isMafia } = require('./constants');
  *   onState(room, onlyPlayerIds?)       -> state changed; push per-player views
  *   onAnnounce(room, announcement)      -> cinematic text for everyone
  *   onPrivate(room, playerId, evt, data)-> private event for one player
+ *   onChat(room, entry)                 -> new town-chat entry for everyone
  *
  * Every phase has exactly one pending timer (this._timer); scheduling a new step
  * cancels the previous one, so there are no overlapping timer races.
@@ -36,6 +37,9 @@ class Room {
     /** @type {Map<string, any>} insertion-ordered */
     this.players = new Map();
 
+    /** Town chat: everyone in the room. Kept across rematches. */
+    this.townMessages = [];
+
     this._resetMatchState();
     this._timer = null;
     this.disposed = false;
@@ -47,7 +51,7 @@ class Room {
     this.votes = {};
     this.phaseEndsAt = null;
     this.phaseDurationMs = null;
-    this.mafiaChat = [];
+    this.mafiaMessages = [];
     this.investigations = [];
     this.rolesInGame = new Set();
   }
@@ -79,7 +83,7 @@ class Room {
 
   authenticate(playerId, token) {
     const p = this.players.get(playerId);
-    if (!p || typeof token !== 'string' || token.length !== p.token.length) return null;
+    if (!p || p.left || typeof token !== 'string' || token.length !== p.token.length) return null;
     const ok = crypto.timingSafeEqual(Buffer.from(token), Buffer.from(p.token));
     return ok ? p : null;
   }
@@ -103,6 +107,7 @@ class Room {
       this.players.delete(playerId);
     } else {
       // Mid-game: leaving counts as forfeiting; the seat stays so roles stay consistent.
+      p.left = true;
       p.connected = false;
       p.disconnectedAt = Date.now();
       if (p.isAlive) {
@@ -115,6 +120,16 @@ class Room {
     if (this.hostId === playerId) this._migrateHost();
     this.emptySince = this.connectedCount() === 0 ? Date.now() : null;
     this._emitState();
+  }
+
+  /** Host can free up the seat of someone who went offline in the lobby. */
+  removeOffline(byId, targetId) {
+    if (byId !== this.hostId) return { error: 'Only the host can do that.' };
+    if (this.status !== STATUS.LOBBY) return { error: 'Game already started.' };
+    const p = this.players.get(targetId);
+    if (!p || p.connected) return { error: 'That player is online.' };
+    this.removePlayer(targetId);
+    return {};
   }
 
   /** Lobby housekeeping: drop players who have been disconnected too long. */
@@ -172,8 +187,7 @@ class Room {
     if (seated.length < this.limits.minPlayers) {
       return { error: `Need at least ${this.limits.minPlayers} connected players.` };
     }
-    // Anyone not connected at start time is removed from the match.
-    for (const p of this.players.values()) if (!p.connected) this.players.delete(p.id);
+    // Players who are briefly offline keep their seat: they get a role and can rejoin any time.
 
     this._resetMatchState();
     this.round = 0;
@@ -188,7 +202,8 @@ class Room {
     if (this.status !== STATUS.END) return { error: 'Game is still running.' };
     this._clearTimer();
     for (const p of [...this.players.values()]) {
-      if (!p.connected) { this.players.delete(p.id); continue; }
+      if (p.left) { this.players.delete(p.id); continue; }
+      if (!p.connected) p.disconnectedAt = Date.now(); // fresh grace period in the lobby
       p.role = null;
       p.isAlive = true;
     }
@@ -410,6 +425,8 @@ class Room {
     const playSteps = (i) => {
       if (i < steps.length) {
         this.hooks.onAnnounce(this, { ...steps[i], durationMs: announcement });
+        // Also log the result in town chat so there's something concrete to discuss.
+        this._pushTown({ kind: 'system', message: steps[i].text });
         this._schedule(announcement, () => playSteps(i + 1));
         return;
       }
@@ -447,16 +464,47 @@ class Room {
     return true;
   }
 
+  // ── Town chat ─────────────────────────────────────────────────────────────
+
+  /** Everyone can read. Living players can write except at night; eliminated players once the game ends. */
+  canTownChat(playerId) {
+    const p = this.players.get(playerId);
+    if (!p || NIGHT_STATUSES.has(this.status)) return false;
+    return p.isAlive || this.status === STATUS.END || this.status === STATUS.LOBBY;
+  }
+
+  townChat(byId, raw) {
+    const sender = this.players.get(byId);
+    if (!this.canTownChat(byId)) {
+      return { error: sender && !sender.isAlive ? 'Eliminated players can read but not write.' : 'Chat opens again in the morning.' };
+    }
+    const message = this._cleanMessage(raw);
+    if (!message) return { error: 'Empty message.' };
+    this._pushTown({ kind: 'message', senderId: sender.id, senderName: sender.name, message });
+    return {};
+  }
+
+  _pushTown(entry) {
+    const full = { id: crypto.randomUUID(), timestamp: Date.now(), ...entry };
+    this.townMessages.push(full);
+    if (this.townMessages.length > this.limits.chatHistory) this.townMessages.shift();
+    this.hooks.onChat?.(this, full);
+  }
+
+  _cleanMessage(raw) {
+    return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, this.limits.chatMaxLength);
+  }
+
   // ── Mafia chat ────────────────────────────────────────────────────────────
 
   mafiaChat(byId, raw) {
     const sender = this.players.get(byId);
     if (!sender || !sender.isAlive || !isMafia(sender.role)) return { error: 'Not allowed.' };
     if (!NIGHT_STATUSES.has(this.status)) return { error: 'The channel is closed during the day.' };
-    const message = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, this.limits.chatMaxLength);
+    const message = this._cleanMessage(raw);
     if (!message) return { error: 'Empty message.' };
-    this.mafiaChat.push({ id: crypto.randomUUID(), senderName: sender.name, message, timestamp: Date.now() });
-    if (this.mafiaChat.length > this.limits.chatHistory) this.mafiaChat.shift();
+    this.mafiaMessages.push({ id: crypto.randomUUID(), senderName: sender.name, message, timestamp: Date.now() });
+    if (this.mafiaMessages.length > this.limits.chatHistory) this.mafiaMessages.shift();
     const mafiaIds = [...this.players.values()].filter((p) => isMafia(p.role)).map((p) => p.id);
     this._emitState(mafiaIds);
     return {};
@@ -513,7 +561,8 @@ class Room {
       votes: this.status === STATUS.DAY
         ? { ...this.votes }
         : this.status === STATUS.MAFIA_TURN && meMafia ? { ...(this.nightActions.mafiaVotes || {}) } : {},
-      mafiaChat: meMafia ? this.mafiaChat : [],
+      canTownChat: this.canTownChat(me.id),
+      mafiaChat: meMafia ? this.mafiaMessages : [],
       investigations: me.role === ROLES.DETECTIVE ? this.investigations : [],
     };
   }

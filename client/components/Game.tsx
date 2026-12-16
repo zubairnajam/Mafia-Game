@@ -5,7 +5,6 @@ import { roleMeta } from '../lib/roles';
 import PlayingCard from './PlayingCard';
 import { audio } from '../lib/audio';
 import { isMafiaRole, NIGHT, type PlayerView, type RoomView } from '../lib/types';
-import { Chat, Notebook } from './Icons';
 
 /* ── countdown ─────────────────────────────────────────────────────────── */
 function useCountdown(endsAt: number | null, skew: number) {
@@ -55,7 +54,7 @@ function phaseText(view: RoomView): { title: string; sub: string } {
 /* ── fit cards to the play area ───────────────────────────────────────── */
 const CARD_RATIO = 0.7; // width / height, like a playing card
 const GAP = 12;
-const MIN_W = 104;
+const MIN_W = 84;
 const MAX_W = 230;
 
 /** Picks the column count that makes the cards as large as possible while all fit on screen. */
@@ -65,8 +64,10 @@ function useFitGrid(ref: React.RefObject<HTMLDivElement | null>, count: number) 
     const el = ref.current;
     if (!el) return;
     const fit = () => {
-      const W = el.clientWidth;
-      const H = Math.max(el.clientHeight, 260);
+      // Subtract the grid's own padding (it keeps cards clear of the chat button).
+      const pad = getComputedStyle(el.firstElementChild!);
+      const W = el.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+      const H = Math.max(el.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom), 220);
       let best = { cols: 1, w: 0 };
       for (let cols = 1; cols <= count; cols++) {
         const rows = Math.ceil(count / cols);
@@ -90,70 +91,6 @@ function useFitGrid(ref: React.RefObject<HTMLDivElement | null>, count: number) 
   return size;
 }
 
-/* ── side panels ───────────────────────────────────────────────────────── */
-function MafiaChat({ view }: { view: RoomView }) {
-  const sendChat = useGame((s) => s.sendChat);
-  const [text, setText] = useState('');
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [view.mafiaChat.length]);
-
-  const send = (e: React.FormEvent) => {
-    e.preventDefault();
-    const msg = text.trim();
-    if (!msg) return;
-    setText('');
-    sendChat(msg);
-  };
-  const open = NIGHT.has(view.status) && view.me.isAlive;
-
-  return (
-    <div className="panel chat">
-      <div className="chat-head">
-        <span style={{ color: 'var(--red)' }}>✦</span>
-        <strong>Family Channel</strong>
-        <span className="eyebrow" style={{ marginLeft: 'auto' }}>Mafia only</span>
-      </div>
-      <div className="chat-msgs">
-        {view.mafiaChat.length === 0 && <p style={{ color: 'var(--muted)', fontStyle: 'italic', margin: 'auto', textAlign: 'center' }}>Speak freely. Only the family can hear.</p>}
-        {view.mafiaChat.map((m) => (
-          <div key={m.id} className="chat-msg"><b>{m.senderName}</b><span>{m.message}</span></div>
-        ))}
-        <div ref={endRef} />
-      </div>
-      <form className="chat-form" onSubmit={send}>
-        <input
-          className="field" placeholder={open ? 'Whisper to the family…' : 'Channel opens at night'}
-          value={text} onChange={(e) => setText(e.target.value)} maxLength={200} disabled={!open} enterKeyHint="send"
-        />
-        <button className="btn btn-danger" disabled={!open || !text.trim()}>Send</button>
-      </form>
-    </div>
-  );
-}
-
-function DetectiveNotes({ view }: { view: RoomView }) {
-  return (
-    <div className="panel">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ color: 'var(--blue)' }}>◎</span>
-        <strong className="title-serif">Case Notes</strong>
-      </div>
-      {view.investigations.length === 0 ? (
-        <p style={{ color: 'var(--muted)', fontStyle: 'italic', margin: '10px 0 0', fontSize: 14 }}>No investigations yet.</p>
-      ) : (
-        <ul className="notes">
-          {view.investigations.map((r) => (
-            <li key={r.round}>
-              <span>Night {r.round}: <strong>{r.targetName}</strong></span>
-              <span style={{ color: r.isMafia ? 'var(--red)' : 'var(--green)', fontWeight: 700 }}>{r.isMafia ? 'MAFIA' : 'Innocent'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 /* ── screen ────────────────────────────────────────────────────────────── */
 export default function Game({ view }: { view: RoomView }) {
   const nightAction = useGame((s) => s.nightAction);
@@ -162,8 +99,6 @@ export default function Game({ view }: { view: RoomView }) {
   const phaseKey = `${view.status}:${view.round}`;
   const [pendingPick, setPendingPick] = useState<{ id: string; phase: string } | null>(null);
   const pending = pendingPick?.phase === phaseKey ? pendingPick.id : null;
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [seenChat, setSeenChat] = useState(0);
 
   const { me, status } = view;
   const mafia = isMafiaRole(me.role);
@@ -221,24 +156,6 @@ export default function Game({ view }: { view: RoomView }) {
   const voteCounts: Record<string, number> = {};
   for (const t of Object.values(view.votes)) voteCounts[t] = (voteCounts[t] || 0) + 1;
 
-  const showChat = mafia;
-  const showNotes = me.role === 'DETECTIVE';
-  const hasSide = showChat || showNotes;
-  const unread = view.mafiaChat.length > seenChat && !sheetOpen;
-
-  const lastChat = useRef(view.mafiaChat.length);
-  useEffect(() => {
-    if (view.mafiaChat.length > lastChat.current) audio.sfx('chat');
-    lastChat.current = view.mafiaChat.length;
-  }, [view.mafiaChat.length]);
-
-  const side = (
-    <>
-      {showChat && <MafiaChat view={view} />}
-      {showNotes && <DetectiveNotes view={view} />}
-    </>
-  );
-
   return (
     <main style={{ display: 'flex', flexDirection: 'column', flex: 1, width: '100%', maxWidth: 1200, margin: '0 auto' }}>
       <header className="panel hud">
@@ -256,7 +173,7 @@ export default function Game({ view }: { view: RoomView }) {
         <div style={{ gridColumn: '1 / -1' }}><Timer view={view} /></div>
       </header>
 
-      <div className={`game-body ${hasSide ? 'with-chat' : ''}`}>
+      <div className="game-body">
         <div className="play-area" ref={gridRef}>
           <div className="grid" style={{ gridTemplateColumns: `repeat(${grid.cols}, ${grid.w}px)`, '--cw': `${grid.w}px` } as React.CSSProperties}>
             {view.players.map((p, i) => (
@@ -273,28 +190,7 @@ export default function Game({ view }: { view: RoomView }) {
             ))}
           </div>
         </div>
-        {hasSide && <aside className="side side-desktop">{side}</aside>}
       </div>
-
-      {hasSide && (
-        <>
-          <div className="fab">
-            <button className={`btn ${showChat ? 'btn-danger' : ''}`} onClick={() => { audio.sfx('click'); setSheetOpen(true); setSeenChat(view.mafiaChat.length); }}>
-              {showChat ? <><Chat width={18} /> Family</> : <><Notebook width={18} /> Notes</>}
-            </button>
-            {showChat && unread && <span className="unread" />}
-          </div>
-          {sheetOpen && (
-            <>
-              <div className="sheet-backdrop" onClick={() => { setSheetOpen(false); setSeenChat(view.mafiaChat.length); }} />
-              <div className="sheet" role="dialog" aria-label={showChat ? 'Mafia chat' : 'Case notes'}>
-                <div className="sheet-grip" />
-                <div className="side">{side}</div>
-              </div>
-            </>
-          )}
-        </>
-      )}
     </main>
   );
 }

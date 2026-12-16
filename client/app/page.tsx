@@ -9,6 +9,7 @@ import Lobby from '../components/Lobby';
 import Game from '../components/Game';
 import EndScreen from '../components/EndScreen';
 import TopBar from '../components/TopBar';
+import ChatDock from '../components/ChatDock';
 import { AnnouncementOverlay, RoleReveal, Toasts, TurnPrompt } from '../components/Overlays';
 
 /** Which live background + soundtrack fits the current moment. */
@@ -60,7 +61,7 @@ export default function Home() {
   let screen: React.ReactNode;
   if (!view) {
     screen = resuming
-      ? <div className="boot"><div><div className="spinner" /><p className="title-serif" style={{ fontStyle: 'italic', color: 'var(--gold)' }}>Returning to the shadows…</p></div></div>
+      ? <div className="boot"><div><div className="spinner" /><p className="title-serif" style={{ fontStyle: 'italic', color: 'var(--gold)' }}>Getting you back into your game…</p></div></div>
       : <Landing />;
   } else if (view.status === 'LOBBY') screen = <Lobby view={view} />;
   else if (view.status === 'END') screen = <EndScreen view={view} />;
@@ -74,6 +75,7 @@ export default function Home() {
         {screen}
       </div>
       {view && view.status !== 'LOBBY' && view.status !== 'END' && <><TurnPrompt view={view} /><RoleReveal view={view} /></>}
+      {view && <ChatDock view={view} />}
       <AnnouncementOverlay />
       <Toasts />
     </>
