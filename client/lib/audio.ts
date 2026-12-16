@@ -31,6 +31,7 @@ class AudioEngine {
   private current: { name: SceneName; scene: Scene } | null = null;
   private wanted: SceneName = 'menu';
   private listeners = new Set<() => void>();
+  private duck = 1;
   muted = false;
   volumes: Record<VolumeKind, number> = { master: 0.85, music: 0.75, sfx: 0.9 };
 
@@ -73,7 +74,7 @@ class AudioEngine {
         if (document.hidden) this.ctx.suspend(); else this.ctx.resume();
       });
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); // iOS also has an 'interrupted' state
     if (!this.current) this.playScene(this.wanted);
   }
 
@@ -87,7 +88,7 @@ class AudioEngine {
     const set = (g: GainNode, v: number) => (instant ? g.gain.setValueAtTime(v, t) : g.gain.setTargetAtTime(v, t, 0.03));
     set(this.master, curve(this.volumes.master) * 1.2);
     // "Mute" silences the music only: sound effects always stay on.
-    set(this.musicBus, this.muted ? 0 : curve(this.volumes.music) * 0.7);
+    set(this.musicBus, this.muted ? 0 : curve(this.volumes.music) * 0.7 * this.duck);
     set(this.sfxBus, curve(this.volumes.sfx));
   }
 
@@ -96,6 +97,13 @@ class AudioEngine {
     try { localStorage.setItem(VOL_KEY, JSON.stringify(this.volumes)); } catch {}
     this.applyVolumes();
     this.notify();
+  }
+
+  /** Lower the music while a voice message records (0) or plays; 1 = normal. */
+  setDuck(level: number) {
+    if (this.duck === level) return;
+    this.duck = level;
+    this.applyVolumes();
   }
 
   setMuted(m: boolean) {

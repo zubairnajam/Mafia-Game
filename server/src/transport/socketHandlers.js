@@ -1,6 +1,7 @@
 'use strict';
 
 const RoomStore = require('../game/RoomStore');
+const VoiceStore = require('./VoiceStore');
 
 const NAME_RE = /^[\p{L}\p{N} _.'-]+$/u;
 
@@ -10,6 +11,8 @@ function cleanName(raw, max) {
   if (!NAME_RE.test(name)) return { error: 'Use letters, numbers and spaces only.' };
   return { name };
 }
+
+const VOICE_MIME_RE = /^audio\/(webm|ogg|mp4)(;\s*codecs=[\w."-]+)?$/;
 
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 
@@ -36,7 +39,10 @@ function attachSocketHandlers(io, config) {
   /** playerId -> socketId (latest socket wins, e.g. after a reconnect) */
   const playerSockets = new Map();
 
+  const voices = new VoiceStore(config.voice);
+
   const hooks = {
+    onDispose(room) { voices.dropRoom(room.code); },
     onState(room, onlyIds) {
       const ids = onlyIds ?? [...room.players.keys()];
       for (const pid of ids) {
@@ -171,6 +177,28 @@ function attachSocketHandlers(io, config) {
     on('room:settings', inRoom(({ room, player }, p) => room.updateSettings(player.id, p)));
     on('room:remove', inRoom(({ room, player }, { playerId }) => (isId(playerId) ? room.removeOffline(player.id, playerId) : { error: 'Invalid player.' })));
     on('town:chat', inRoom(({ room, player }, { message }) => room.townChat(player.id, message)));
+    on('town:voice', inRoom(({ room, player }, { data, mime, duration, nonce }) => {
+      // A retry after a lost reply must not post the same clip twice.
+      if (isId(nonce) && player.lastVoiceNonce === nonce) return {};
+      const closed = room.townChatError(player.id);
+      if (closed) return closed;
+      if (!Buffer.isBuffer(data) || data.length === 0 || typeof mime !== 'string' || !VOICE_MIME_RE.test(mime)) {
+        return { error: 'That recording could not be sent.' };
+      }
+      if (data.length > config.voice.maxBytes) return { error: 'That recording is too long.' };
+      const now = Date.now();
+      if (now - (player.lastVoiceAt ?? 0) < config.voice.minGapMs) return { error: 'Wait a moment before sending another voice message.' };
+      player.lastVoiceAt = now;
+      player.lastVoiceNonce = nonce;
+      const seconds = Math.min(config.voice.maxSeconds, Math.max(1, Math.round(Number(duration)) || 1));
+      return room.townVoice(player.id, { id: voices.add(room.code, mime, data), duration: seconds });
+    }));
+    on('voice:get', ({ id }) => {
+      const ctx = current();
+      if (!ctx) return { error: 'You are not in a room.' };
+      const clip = isId(id) ? voices.get(ctx.room.code, id) : null;
+      return clip ? { ok: true, mime: clip.mime, data: clip.data } : { error: 'This voice message is no longer available.' };
+    });
     on('game:start', inRoom(({ room, player }) => room.start(player.id)));
     on('game:return', inRoom(({ room, player }) => room.returnToLobby(player.id)));
     on('game:night', inRoom(({ room, player }, { targetId }) => (isId(targetId) ? room.nightAction(player.id, targetId) : { error: 'Invalid target.' })));

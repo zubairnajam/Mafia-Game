@@ -15,6 +15,7 @@ const { ROLES, STATUS, NIGHT_STATUSES, isMafia } = require('./constants');
  *   onAnnounce(room, announcement)      -> cinematic text for everyone
  *   onPrivate(room, playerId, evt, data)-> private event for one player
  *   onChat(room, entry)                 -> new town-chat entry for everyone
+ *   onDispose(room)                     -> room is gone; free anything kept for it
  *
  * Every phase has exactly one pending timer (this._timer); scheduling a new step
  * cancels the previous one, so there are no overlapping timer races.
@@ -474,13 +475,27 @@ class Room {
   }
 
   townChat(byId, raw) {
+    const closed = this.townChatError(byId);
+    if (closed) return closed;
     const sender = this.players.get(byId);
-    if (!this.canTownChat(byId)) {
-      return { error: sender && !sender.isAlive ? 'Eliminated players can read but not write.' : 'Chat opens again in the morning.' };
-    }
     const message = this._cleanMessage(raw);
     if (!message) return { error: 'Empty message.' };
     this._pushTown({ kind: 'message', senderId: sender.id, senderName: sender.name, message });
+    return {};
+  }
+
+  townChatError(playerId) {
+    if (this.canTownChat(playerId)) return null;
+    const p = this.players.get(playerId);
+    return { error: p && !p.isAlive ? 'Eliminated players can read but not write.' : 'Chat opens again in the morning.' };
+  }
+
+  /** A voice message in town chat. `voice` is { id, duration }; the audio is stored by the transport. */
+  townVoice(byId, voice) {
+    const closed = this.townChatError(byId);
+    if (closed) return closed;
+    const sender = this.players.get(byId);
+    this._pushTown({ kind: 'message', senderId: sender.id, senderName: sender.name, message: 'Voice message', voice });
     return {};
   }
 
@@ -503,7 +518,7 @@ class Room {
     if (!NIGHT_STATUSES.has(this.status)) return { error: 'The channel is closed during the day.' };
     const message = this._cleanMessage(raw);
     if (!message) return { error: 'Empty message.' };
-    this.mafiaMessages.push({ id: crypto.randomUUID(), senderName: sender.name, message, timestamp: Date.now() });
+    this.mafiaMessages.push({ id: crypto.randomUUID(), senderId: sender.id, senderName: sender.name, message, timestamp: Date.now() });
     if (this.mafiaMessages.length > this.limits.chatHistory) this.mafiaMessages.shift();
     const mafiaIds = [...this.players.values()].filter((p) => isMafia(p.role)).map((p) => p.id);
     this._emitState(mafiaIds);
@@ -603,6 +618,7 @@ class Room {
   dispose() {
     this.disposed = true;
     this._clearTimer();
+    this.hooks.onDispose?.(this);
   }
 }
 

@@ -17,6 +17,14 @@ module.exports = Object.freeze({
     chatHistory: 100,
   },
 
+  voice: {
+    maxSeconds: 30,
+    maxBytes: 256 * 1024, // 30 s of compressed speech is about 100 KB
+    minGapMs: 3000, // per player
+    perRoom: 20,
+    totalBytes: int(process.env.VOICE_MEMORY_MB, 64) * 1024 * 1024,
+  },
+
   // Phase timings (ms). Timers guarantee a game can never stall on an AFK player.
   timing: {
     mafiaTurn: int(process.env.T_MAFIA, 45_000),

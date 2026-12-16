@@ -20,7 +20,8 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
   pingInterval: 20_000,
   pingTimeout: 20_000,
-  maxHttpBufferSize: 16 * 1024, // game messages are tiny; reject floods
+  // Game messages are tiny; the largest thing a client may send is one voice message.
+  maxHttpBufferSize: config.voice.maxBytes + 16 * 1024,
 });
 
 const store = attachSocketHandlers(io, config);

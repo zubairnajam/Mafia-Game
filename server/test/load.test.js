@@ -72,6 +72,31 @@ test(`${ROOMS * PER_ROOM} concurrent players across ${ROOMS} rooms`, async (t) =
   const heard = new Promise((res) => s3.once('chat:message', res));
   assert.ok((await emit(s2, 'town:chat', { message: 'hello' })).ok);
   assert.equal((await heard).message, 'hello');
+  // Voice: both players send at once; each clip stays under the right name and plays the right audio
+  const s4 = await connect();
+  assert.ok((await emit(s4, 'room:join', { code: c.session.code, name: 'Listener' })).ok);
+  const entries = [];
+  const gotBoth = new Promise((res) => s4.on('chat:message', (e) => { entries.push(e); if (entries.length === 2) res(); }));
+  const clip = (n, size) => ({ data: Buffer.alloc(size, n), mime: 'audio/webm;codecs=opus', duration: 5, nonce: `n${n}` });
+  const acks = await Promise.all([emit(s2, 'town:voice', clip(1, 100_000)), emit(s3, 'town:voice', clip(2, 1000))]);
+  assert.ok(acks.every((a) => a.ok), JSON.stringify(acks));
+  await gotBoth;
+  for (const [name, n, size] of [['Resumer', 1, 100_000], ['Friend', 2, 1000]]) {
+    const e = entries.find((x) => x.senderName === name);
+    assert.equal(e.voice.duration, 5);
+    assert.ok(JSON.stringify(e).length < 400, 'broadcast must not contain the audio');
+    const got = await emit(s4, 'voice:get', { id: e.voice.id });
+    assert.equal(got.data.length, size);
+    assert.equal(got.data[0], n);
+  }
+  assert.ok((await emit(s2, 'town:voice', clip(1, 100_000))).ok, 'a retry is accepted');
+  assert.ok((await emit(s2, 'town:voice', clip(3, 100))).error, 'too soon');
+  assert.equal(entries.length, 2, 'a retry is not posted twice');
+  assert.ok((await emit(s4, 'town:voice', { data: 'x', mime: 'audio/webm' })).error);
+  assert.ok((await emit(s4, 'town:voice', { ...clip(4, 10), mime: 'text/html' })).error);
+  // Someone in another room can't fetch it
+  assert.ok((await emit(sockets[0], 'voice:get', { id: entries[0].voice.id })).error);
+  sockets.push(s4);
   sockets.push(s3);
   const bad = await emit(s2, 'room:resume', { ...c.session, token: 'x'.repeat(48) });
   assert.equal(bad.error, 'expired');

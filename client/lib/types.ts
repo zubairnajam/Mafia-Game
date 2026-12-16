@@ -19,6 +19,7 @@ export interface PlayerView {
 
 export interface ChatMessage {
   id: string;
+  senderId: string;
   senderName: string;
   message: string;
   timestamp: number;
@@ -31,6 +32,8 @@ export interface TownEntry {
   senderId?: string;
   senderName?: string;
   message: string;
+  /** Set on voice messages; the audio itself is fetched when played. */
+  voice?: { id: string; duration: number };
   timestamp: number;
 }
 

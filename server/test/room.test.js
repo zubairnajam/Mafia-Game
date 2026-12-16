@@ -262,3 +262,32 @@ test('host can remove an offline player from the lobby, but not an online one', 
   assert.equal(room.players.size, 4);
   room.dispose();
 });
+
+test('voice store drops the oldest clips per room and overall, and frees closed rooms', () => {
+  const VoiceStore = require('../src/transport/VoiceStore');
+  const v = new VoiceStore({ perRoom: 2, totalBytes: 25 });
+  const [a, b, c] = [1, 2, 3].map((n) => v.add('R1', 'audio/webm', Buffer.alloc(10, n)));
+  assert.equal(v.get('R1', a), null);
+  assert.ok(v.get('R1', b) && v.get('R1', c));
+  assert.equal(v.get('R2', c), null);
+  v.add('R2', 'audio/webm', Buffer.alloc(10));
+  assert.equal(v.get('R1', b), null, 'server-wide limit');
+  assert.equal(v.bytes, 20);
+  v.dropRoom('R1'); v.dropRoom('R2');
+  assert.equal(v.bytes, 0);
+  assert.equal(v.clips.size + v.byRoom.size, 0);
+});
+
+test('voice messages follow the same rules as text: closed at night and to eliminated players', () => {
+  const { room, ids } = makeRoom();
+  const voice = { id: 'v', duration: 3 };
+  assert.deepEqual(room.townVoice(ids[1], voice), {});
+  assert.equal(room.townMessages.at(-1).senderId, ids[1]);
+  room.start(ids[0]);
+  assert.ok(room.townVoice(ids[1], voice).error);
+  room.status = 'DAY';
+  room.players.get(ids[1]).isAlive = false;
+  assert.ok(room.townVoice(ids[1], voice).error);
+  assert.deepEqual(room.townVoice(ids[2], voice), {});
+  room.dispose();
+});

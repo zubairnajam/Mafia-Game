@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Socket } from 'socket.io-client';
+import type { Clip } from '../lib/voice';
 import type { Announcement, Investigation, RoomView, Session, TownEntry } from '../lib/types';
 
 const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'https://mafia-backend-qbws.onrender.com';
@@ -34,6 +35,8 @@ interface GameState {
   vote: (targetId: string) => Promise<Ack>;
   sendChat: (message: string) => Promise<Ack>;
   sendTown: (message: string) => Promise<Ack>;
+  sendVoice: (clip: Clip) => Promise<Ack>;
+  getVoice: (id: string) => Promise<{ mime?: string; data?: ArrayBuffer; error?: string }>;
   markTownSeen: () => void;
   removeOffline: (playerId: string) => Promise<Ack>;
   toast: (text: string, kind?: Toast['kind']) => void;
@@ -194,6 +197,9 @@ export const useGame = create<GameState>((set, get) => {
     vote: (targetId) => act('game:vote', { targetId }),
     sendChat: (message) => act('mafia:chat', { message }),
     sendTown: (message) => act('town:chat', { message }),
+    // The server decides who sent it and in what order, exactly as for text.
+    sendVoice: (clip) => act('town:voice', { data: clip.data, mime: clip.mime, duration: clip.duration, nonce: clip.nonce }),
+    getVoice: (id) => emit('voice:get', { id }),
     markTownSeen: () => set((st) => ({ townSeen: st.townChat.at(-1)?.timestamp ?? st.townSeen })),
     removeOffline: (playerId) => act('room:remove', { playerId }),
 

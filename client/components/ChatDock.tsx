@@ -4,14 +4,18 @@ import { useGame } from '../store/gameStore';
 import { audio } from '../lib/audio';
 import { avatarColor, initials } from '../lib/roles';
 import { isMafiaRole, NIGHT, type RoomView } from '../lib/types';
+import { canRecord, stopVoice } from '../lib/voice';
 import { Chat, Mark, Notebook } from './Icons';
+import { MicIcon, SendIcon, VoiceNote, VoiceRecorder } from './Voice';
 
 type Panel = 'town' | 'mafia' | 'notes';
 
 interface Line {
   id: string;
   message: string;
+  senderId?: string;
   senderName?: string;
+  voice?: { id: string; duration: number };
   mine?: boolean;
   system?: boolean;
 }
@@ -49,7 +53,7 @@ function Messages({ lines, empty }: { lines: Line[]; empty: string }) {
       {lines.map((m, i) => {
         if (m.system) return <p key={m.id} className="cp-system">{m.message}</p>;
         const prev = lines[i - 1];
-        const grouped = !!prev && !prev.system && prev.senderName === m.senderName;
+        const grouped = !!prev && !prev.system && prev.senderId === m.senderId;
         return (
           <div key={m.id} className={`cp-msg ${m.mine ? 'mine' : ''} ${grouped ? 'grouped' : ''}`}>
             {!m.mine && (
@@ -57,7 +61,7 @@ function Messages({ lines, empty }: { lines: Line[]; empty: string }) {
             )}
             <div>
               {!m.mine && !grouped && <b>{m.senderName}</b>}
-              <span className="bubble">{m.message}</span>
+              <span className="bubble">{m.voice ? <VoiceNote id={m.voice.id} duration={m.voice.duration} from={m.senderName ?? ''} /> : m.message}</span>
             </div>
           </div>
         );
@@ -66,9 +70,10 @@ function Messages({ lines, empty }: { lines: Line[]; empty: string }) {
   );
 }
 
-function Composer({ disabledReason, placeholder, onSend }: {
-  disabledReason: string | null; placeholder: string; onSend: (text: string) => Promise<{ error?: string }>;
+function Composer({ disabledReason, placeholder, onSend, voice = false }: {
+  disabledReason: string | null; placeholder: string; onSend: (text: string) => Promise<{ error?: string }>; voice?: boolean;
 }) {
+  const [recording, setRecording] = useState(false);
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
 
@@ -77,7 +82,11 @@ function Composer({ disabledReason, placeholder, onSend }: {
     if (window.matchMedia('(pointer: fine)').matches) input.current?.focus();
   }, []);
 
+  // If chat closes mid-recording, forget it so the mic doesn't start by itself in the morning.
+  if (disabledReason && recording) setRecording(false);
   if (disabledReason) return <p className="cp-closed">{disabledReason}</p>;
+
+  if (recording) return <VoiceRecorder onClose={() => setRecording(false)} />;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,9 +104,11 @@ function Composer({ disabledReason, placeholder, onSend }: {
         ref={input} className="field" value={text} onChange={(e) => setText(e.target.value)}
         placeholder={placeholder} aria-label={placeholder} maxLength={200} enterKeyHint="send" autoComplete="off"
       />
-      <button className="cp-send" aria-label="Send" disabled={!text.trim()}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M3 20.5v-6.2L13 12 3 9.7V3.5L22 12Z" /></svg>
-      </button>
+      {voice && !text.trim() && canRecord() ? (
+        <button key="mic" type="button" className="cp-send" aria-label="Record a voice message" onClick={() => setRecording(true)}><MicIcon /></button>
+      ) : (
+        <button key="send" className="cp-send" aria-label="Send" disabled={!text.trim()}><SendIcon /></button>
+      )}
     </form>
   );
 }
@@ -123,7 +134,7 @@ export default function ChatDock({ view }: { view: RoomView }) {
   const open = (panel === 'mafia' && !hasMafia) || (panel === 'notes' && !hasNotes) ? null : panel;
 
   const townUnread = open === 'town' ? 0 : town.filter((m) => m.kind === 'message' && m.senderId !== me.id && m.timestamp > townSeen).length;
-  const mafiaUnread = open === 'mafia' ? 0 : view.mafiaChat.filter((m) => m.senderName !== me.name && m.timestamp > mafiaSeen).length;
+  const mafiaUnread = open === 'mafia' ? 0 : view.mafiaChat.filter((m) => m.senderId !== me.id && m.timestamp > mafiaSeen).length;
 
   // Whatever was on screen counts as read when you switch or close.
   const go = (next: Panel | null) => {
@@ -135,12 +146,14 @@ export default function ChatDock({ view }: { view: RoomView }) {
 
   // Soft ping for messages from other people.
   const incoming = town.filter((m) => m.kind === 'message' && m.senderId !== me.id).at(-1)?.id
-    + '|' + view.mafiaChat.filter((m) => m.senderName !== me.name).at(-1)?.id;
+    + '|' + view.mafiaChat.filter((m) => m.senderId !== me.id).at(-1)?.id;
   const lastIncoming = useRef(incoming);
   useEffect(() => {
     if (incoming !== lastIncoming.current) audio.sfx('chat');
     lastIncoming.current = incoming;
   }, [incoming]);
+
+  useEffect(() => stopVoice, []); // leaving the room stops playback
 
   // On wide screens the board makes room for the panel instead of being covered by it.
   const isOpen = open !== null;
@@ -195,16 +208,16 @@ export default function ChatDock({ view }: { view: RoomView }) {
               <>
                 <Messages
                   key="town" empty="No messages yet. Who do you suspect?"
-                  lines={town.map((m) => ({ id: m.id, message: m.message, senderName: m.senderName, mine: m.senderId === me.id, system: m.kind === 'system' }))}
+                  lines={town.map((m) => ({ id: m.id, message: m.message, senderId: m.senderId, senderName: m.senderName, voice: m.voice, mine: m.senderId === me.id, system: m.kind === 'system' }))}
                 />
-                <Composer key="town-form" disabledReason={townClosed} placeholder="Message everyone" onSend={sendTown} />
+                <Composer key="town-form" disabledReason={townClosed} placeholder="Message everyone" onSend={sendTown} voice />
               </>
             )}
             {open === 'mafia' && (
               <>
                 <Messages
                   key="mafia" empty="No messages yet. Agree on a target here."
-                  lines={view.mafiaChat.map((m) => ({ id: m.id, message: m.message, senderName: m.senderName, mine: m.senderName === me.name }))}
+                  lines={view.mafiaChat.map((m) => ({ id: m.id, message: m.message, senderId: m.senderId, senderName: m.senderName, mine: m.senderId === me.id }))}
                 />
                 <Composer key="mafia-form" disabledReason={mafiaClosed} placeholder="Message the Mafia" onSend={sendMafia} />
               </>
