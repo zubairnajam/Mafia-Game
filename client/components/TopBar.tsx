@@ -9,7 +9,7 @@ export function MuteButton() {
   return (
     <button
       className="icon-btn"
-      aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+      aria-label={muted ? 'Turn music on' : 'Turn music off'}
       onClick={() => { audio.unlock(); audio.setMuted(!muted); }}
     >
       {muted ? <SoundOff /> : <SoundOn />}

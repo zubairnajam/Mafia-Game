@@ -32,7 +32,7 @@ class AudioEngine {
   private wanted: SceneName = 'menu';
   private listeners = new Set<() => void>();
   muted = false;
-  volumes: Record<VolumeKind, number> = { master: 0.8, music: 0.7, sfx: 0.9 };
+  volumes: Record<VolumeKind, number> = { master: 0.85, music: 0.75, sfx: 0.9 };
 
   constructor() {
     if (typeof window === 'undefined') return;
@@ -53,17 +53,20 @@ class AudioEngine {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
       const c = (this.ctx = new Ctx({ latencyHint: 'interactive' }));
-      this.master = c.createGain();
+      // Signal chain: music/sfx buses → mix → limiter → MASTER volume → speakers.
+      // Master sits AFTER the limiter, otherwise the limiter would undo volume changes.
+      const mix = c.createGain();
       const comp = c.createDynamicsCompressor();
       comp.threshold.value = -12; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
-      this.master.connect(comp).connect(c.destination);
-      this.musicBus = c.createGain(); this.musicBus.connect(this.master);
-      this.sfxBus = c.createGain(); this.sfxBus.connect(this.master);
+      this.master = c.createGain();
+      mix.connect(comp).connect(this.master).connect(c.destination);
+      this.musicBus = c.createGain(); this.musicBus.connect(mix);
+      this.sfxBus = c.createGain(); this.sfxBus.connect(mix);
       this.noiseBuf = this.makeNoise();
       this.reverb = c.createConvolver();
       this.reverb.buffer = this.makeImpulse(2.8);
       const wet = c.createGain(); wet.gain.value = 0.35;
-      this.reverb.connect(wet).connect(this.master);
+      this.reverb.connect(wet).connect(mix);
       this.applyVolumes(true);
       document.addEventListener('visibilitychange', () => {
         if (!this.ctx) return;
@@ -79,10 +82,13 @@ class AudioEngine {
   private applyVolumes(instant = false) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const set = (g: GainNode, v: number) => (instant ? g.gain.setValueAtTime(v, t) : g.gain.setTargetAtTime(v, t, 0.05));
-    set(this.master, this.muted ? 0 : this.volumes.master);
-    set(this.musicBus, this.volumes.music * 0.6);
-    set(this.sfxBus, this.volumes.sfx);
+    // Ears hear loudness logarithmically: a squared curve makes every slider step audible.
+    const curve = (v: number) => v * v;
+    const set = (g: GainNode, v: number) => (instant ? g.gain.setValueAtTime(v, t) : g.gain.setTargetAtTime(v, t, 0.03));
+    set(this.master, curve(this.volumes.master) * 1.2);
+    // "Mute" silences the music only: sound effects always stay on.
+    set(this.musicBus, this.muted ? 0 : curve(this.volumes.music) * 0.7);
+    set(this.sfxBus, curve(this.volumes.sfx));
   }
 
   setVolume(kind: VolumeKind, v: number) {

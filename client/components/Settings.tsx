@@ -46,6 +46,64 @@ function Slider({ kind, label, value }: { kind: VolumeKind; label: string; value
   );
 }
 
+const RULES: { title: string; body: string[] }[] = [
+  {
+    title: 'Getting started',
+    body: [
+      '4 to 20 players. Everyone gets a secret role at the start.',
+      'There’s 1 Mafia member, 2 from 6 players and 3 from 12 players. Everyone else is on the town’s side.',
+    ],
+  },
+  {
+    title: 'Night',
+    body: [
+      'The Mafia pick someone to eliminate. If there’s more than one of them, they vote together.',
+      'The Detective checks one player and finds out if they’re Mafia.',
+      'The Doctor protects one player. If that’s who the Mafia went after, they survive.',
+    ],
+  },
+  {
+    title: 'Day',
+    body: [
+      'Everyone finds out what happened overnight, talks it over, then votes.',
+      'The player with the most votes is out. If it’s a tie, nobody leaves.',
+    ],
+  },
+  {
+    title: 'Winning',
+    body: [
+      'The town wins when every Mafia member is out.',
+      'The Mafia win once there are as many of them as there are town players.',
+    ],
+  },
+];
+
+function About() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="about">
+      <button className="about-toggle" onClick={() => { audio.sfx('click'); setOpen(!open); }} aria-expanded={open}>
+        <span>About &amp; how to play</span>
+        <span className={`chev ${open ? 'up' : ''}`}>⌄</span>
+      </button>
+      {open && (
+        <div className="about-body">
+          <p className="about-story">
+            Your town has a problem. A few of the people you trust work for the Mafia, and every night
+            someone else goes missing. By day you get one vote to work out who’s behind it.
+          </p>
+          {RULES.map((r) => (
+            <section key={r.title}>
+              <h4>{r.title}</h4>
+              <ul>{r.body.map((line) => <li key={line}>{line}</li>)}</ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SettingsPanel({ onClose }: { onClose: () => void }) {
   const v = useAudioSettings();
   const view = useGame((s) => s.view);
@@ -89,16 +147,19 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
 
         <div className="vol-group">
           <div className="vol-head">
-            <span className="eyebrow">Sound</span>
+            <span className="eyebrow">Music</span>
             <button
-              className={`switch ${v.muted ? '' : ''}`} role="switch" aria-checked={!v.muted} aria-label="Sound on"
+              className="switch" role="switch" aria-checked={!v.muted} aria-label="Music on"
               onClick={() => { audio.unlock(); audio.setMuted(!v.muted); }}
             />
           </div>
           <Slider kind="master" label="Master" value={v.master} />
           <Slider kind="music" label="Music" value={v.music} />
           <Slider kind="sfx" label="Effects" value={v.sfx} />
+          <p className="hint" style={{ margin: 0, textAlign: 'left' }}>Sound effects stay on even when the music is off.</p>
         </div>
+
+        <About />
       </div>
     </>
   );
